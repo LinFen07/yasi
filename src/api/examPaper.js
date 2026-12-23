@@ -1,7 +1,71 @@
 import { post, get, deleteRequest } from '@/utils/request'
+import axios from 'axios'
+import vue from 'vue'
+import { saveAs } from 'file-saver'
+import { getToken, removeToken } from '@/utils/auth'
+
+const SCORE_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+async function checkExportError (response) {
+  const contentType = (response.headers['content-type'] || response.data.type || '').toLowerCase()
+  if (!contentType.includes('application/json')) return
+
+  let error
+  try {
+    error = JSON.parse(await response.data.text())
+  } catch (e) {
+    throw new Error('导出失败，请稍后重试')
+  }
+  if (error.code === 401) {
+    removeToken()
+    vue.prototype.$$router.push({ path: '/login' })
+  }
+  throw new Error(error.message || '导出失败')
+}
+
+function scoreFileName (disposition, paperId) {
+  const match = /filename\*=UTF-8''([^;]+)/i.exec(disposition) || /filename="?([^";]+)"?/i.exec(disposition)
+  if (!match) return `成绩_${paperId}.xlsx`
+  const name = match[1].trim().replace(/^"|"$/g, '')
+  try {
+    return decodeURIComponent(name)
+  } catch (e) {
+    return name
+  }
+}
 
 export default {
   pageList: query => post('/api/admin/exam/paper/page', query),
+  exportPaperScores: async paperId => {
+    const headers = { 'request-ajax': true }
+    const token = getToken()
+    if (token) headers.Authorization = `Bearer ${token}`
+
+    let response
+    try {
+      response = await axios.request({
+        baseURL: process.env.VUE_APP_URL,
+        url: '/api/admin/studentScore/export',
+        method: 'get',
+        params: { paperId },
+        responseType: 'blob',
+        withCredentials: true,
+        timeout: 60000,
+        headers
+      })
+    } catch (error) {
+      if (error.response) await checkExportError(error.response)
+      throw new Error(error.code === 'ECONNABORTED' ? '导出超时，请稍后重试' : '导出失败，请检查网络后重试')
+    }
+
+    // 失败也可能是 HTTP 200，先识别 JSON，再保存 Excel 二进制。
+    await checkExportError(response)
+    const contentType = (response.headers['content-type'] || response.data.type || '').toLowerCase()
+    if (!contentType.includes(SCORE_CONTENT_TYPE) || !response.data.size) {
+      throw new Error('导出失败，服务器未返回有效的成绩文件')
+    }
+    saveAs(response.data, scoreFileName(response.headers['content-disposition'] || '', paperId))
+  },
   taskExamPage: query => post('/api/admin/exam/paper/taskExamPage', query),
   edit: query => post('/api/admin/exam/paper/edit', query),
   select: id => post('/api/admin/exam/paper/select/' + id),

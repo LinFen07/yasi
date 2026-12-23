@@ -32,12 +32,14 @@
         </template>
       </el-table-column>
       <el-table-column prop="createTime" label="创建时间" width="160px" />
-      <el-table-column label="操作" align="center" width="220px">
+      <el-table-column label="操作" align="center" width="340px">
         <template slot-scope="{row}">
           <el-button size="mini"
             @click="$router.push({ path: '/exam/paper/edit', query: { id: row.id } })">编辑</el-button>
           <el-button size="mini" type="danger" @click="deletePaper(row)" class="link-left">删除</el-button>
           <el-button size="mini" type="success" @click="showAudioDialog(row)" class="link-left">听力</el-button>
+          <el-button size="mini" type="success" icon="el-icon-download" class="link-left"
+            :loading="!!exportingPaperIds[row.id]" @click="handleExportScores(row)">导出成绩</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -194,6 +196,7 @@ export default {
       },
       listLoading: true,
       tableData: [],
+      exportingPaperIds: {},
       total: 0,
       audioDialogVisible: false, // 控制对话框显示
       audioView: 'current', // 弹窗视图：current-当前听力 select-选择音频
@@ -239,6 +242,18 @@ export default {
     this.search()
   },
   methods: {
+    async handleExportScores (row) {
+      if (this.exportingPaperIds[row.id]) return
+      this.$set(this.exportingPaperIds, row.id, true)
+      try {
+        await examPaperApi.exportPaperScores(row.id)
+        this.$message.success('导出成绩成功')
+      } catch (error) {
+        this.$message.error(error.message || '导出成绩失败，请稍后重试')
+      } finally {
+        this.$delete(this.exportingPaperIds, row.id)
+      }
+    },
     submitForm () {
       this.queryParam.pageIndex = 1
       this.search()
