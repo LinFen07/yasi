@@ -1,7 +1,7 @@
 import './detail.scss';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Button, Spin, Table, Tabs, Tag, Tooltip } from 'antd';
+import { Alert, Button, Empty, Spin, Table, Tabs, Tag, Tooltip } from 'antd';
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
@@ -10,8 +10,11 @@ import {
   MinusCircleOutlined,
   ReadOutlined,
   SoundOutlined,
+  EditOutlined,
+  ReloadOutlined,
 } from '@ant-design/icons';
 import { readAnswerReport } from '../../utils/scoreReport';
+import { isWritingGraded } from '../../utils/writing';
 import {
   computeModuleStats,
   processAnswerItems,
@@ -20,6 +23,7 @@ import {
 const MODULE_META = [
   { key: 'listen', label: '听力', icon: SoundOutlined },
   { key: 'read', label: '阅读', icon: ReadOutlined },
+  { key: 'writing', label: '作文', icon: EditOutlined },
 ];
 
 function sanitizeHtml(input) {
@@ -182,22 +186,71 @@ function AnswerTable({ rows }) {
   );
 }
 
+export function WritingResults({ articles, error }) {
+  return (
+    <div className="report-tab-panel report-writing">
+      {error && <Alert type="warning" showIcon message={error} />}
+      <p className="report-writing-note">以下为各篇作文的批改结果，写作总分暂未提供。</p>
+      {!articles.length && <Empty description="暂无可查看的作文记录；请确认学生已提交且已分配给当前教师" />}
+      {articles.map((article, index) => {
+        const graded = isWritingGraded(article.score, article.review);
+        const available = article.available !== false;
+        return (
+          <section className="report-writing-card" key={`${article.id}-${index}`}>
+            <div className="report-writing-head">
+              <h2>{article.taskName || `作文 ${index + 1}`}</h2>
+              <Tag color={!available ? 'default' : graded ? 'success' : 'warning'}>
+                {!available ? (error ? '加载失败' : '暂无可查看记录') : graded ? '已评阅' : '待评阅'}
+              </Tag>
+              <div className="report-writing-score">
+                <span>{graded ? '作文成绩' : '已录入分数'}</span>
+                <strong>{article.score === null || article.score === undefined ? '--' : `${article.score} 分`}</strong>
+              </div>
+            </div>
+            {!available ? (
+              <p className="report-writing-note">{error ? '暂时无法读取本篇作文，请刷新报告重试。' : '未返回本篇作文记录，请确认学生已提交且已分配给当前教师。'}</p>
+            ) : (
+              <>
+                {article.score !== null && article.score !== undefined && (article.score < 0 || article.score > 9) && (
+                  <Alert type="warning" showIcon message="历史分数超出 0–9 分范围，请到作文批改页面核对" />
+                )}
+                <h3>教师评语</h3>
+                <div className="report-writing-review">{article.review?.trim() ? article.review : '暂无评语'}</div>
+                <h3>作文原文</h3>
+                <div className="report-writing-composition">{article.composition || '接口未返回作文原文'}</div>
+              </>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function ScoreReportDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const meta = location.state?.row || {};
+  const [reportMeta, setReportMeta] = useState({});
+  const meta = { ...(location.state?.row || {}), ...reportMeta };
 
   const [loading, setLoading] = useState(true);
   const [tableData, setTableData] = useState([]);
   const [activeTab, setActiveTab] = useState('listen');
   const [loadError, setLoadError] = useState(null);
+  const [articles, setArticles] = useState([]);
+  const [writingError, setWritingError] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [moduleScores, setModuleScores] = useState({
     listening: null,
     reading: null,
   });
 
   useEffect(() => {
+    let cancelled = false;
+    setArticles([]);
+    setWritingError(null);
+    setReportMeta({});
     if (!id) {
       setLoading(false);
       setTableData([]);
@@ -210,25 +263,34 @@ export default function ScoreReportDetail() {
     setLoading(true);
 
     readAnswerReport(id)
-      .then(({ items, moduleScores: scores }) => {
+      .then(({ items, articles: essays = [], moduleScores: scores, writingError: error, reportMeta: row, paperInfo }) => {
+        if (cancelled) return;
+        setArticles(essays);
+        setWritingError(error || null);
+        setReportMeta(row || { paperName: paperInfo?.name });
         setModuleScores(scores || { listening: null, reading: null });
         setTableData(processAnswerItems(items));
-        setLoadError(items.length ? null : 'no-data');
+        setLoadError(items.length || essays.length ? null : 'no-data');
+        setActiveTab(items.length ? 'listen' : 'writing');
       })
       .catch(() => {
+        if (cancelled) return;
         setTableData([]);
         setModuleScores({ listening: null, reading: null });
         setLoadError('fetch-failed');
       })
-      .finally(() => setLoading(false));
-  }, [id]);
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [id, refreshKey]);
 
   const listenStats = useMemo(() => computeModuleStats(tableData, '听力'), [tableData]);
   const readStats = useMemo(() => computeModuleStats(tableData, '阅读'), [tableData]);
   const listenRows = useMemo(() => tableData.filter((r) => r.module === '听力'), [tableData]);
   const readRows = useMemo(() => tableData.filter((r) => r.module === '阅读'), [tableData]);
 
-  const hasAnyResult = tableData.length > 0;
+  const hasAnyResult = tableData.length > 0 || articles.length > 0 || Boolean(writingError);
+  const availableArticles = articles.filter((article) => article.available !== false);
+  const gradedCount = availableArticles.filter((article) => isWritingGraded(article.score, article.review)).length;
 
   const listenDisplayScore =
     moduleScores.listening !== null ? moduleScores.listening : listenStats.totalScore;
@@ -236,6 +298,11 @@ export default function ScoreReportDetail() {
     moduleScores.reading !== null ? moduleScores.reading : readStats.totalScore;
 
   const tabItems = [
+    {
+      key: 'writing',
+      label: <span className="report-tab-label"><EditOutlined /> 作文 <em>{availableArticles.length} 篇</em></span>,
+      children: <WritingResults articles={articles} error={writingError} />,
+    },
     {
       key: 'listen',
       label: (
@@ -277,6 +344,7 @@ export default function ScoreReportDetail() {
       <Button icon={<LeftOutlined />} onClick={() => navigate('/app/report')}>
         返回成绩报告列表
       </Button>
+      <Button icon={<ReloadOutlined />} onClick={() => setRefreshKey((key) => key + 1)} loading={loading}>刷新报告</Button>
       {meta.userName || meta.realName || meta.paperName ? (
         <div className="detail-toolbar-meta">
           {meta.userName || meta.realName ? (
@@ -335,7 +403,7 @@ export default function ScoreReportDetail() {
             <h1>成绩报告</h1>
             <div className="result-panel-status">
               <ClockCircleOutlined />
-              <span>{loadError === 'no-data' ? '暂无答题记录' : '成绩尚未公布'}</span>
+              <span>{loadError === 'fetch-failed' ? '加载失败' : '暂无答题记录'}</span>
             </div>
           </div>
           <div className="report-score-overview">
@@ -353,7 +421,7 @@ export default function ScoreReportDetail() {
           <p className="result-empty-tip">
             {loadError === 'fetch-failed'
               ? '成绩加载失败，请稍后重新打开该成绩报告'
-              : '暂无答题记录。若考生刚完成听力/阅读，请稍等片刻后刷新重试'}
+              : '暂无答题记录。若考生刚完成考试，请稍等片刻后刷新重试'}
           </p>
         </div>
       </div>
@@ -367,10 +435,15 @@ export default function ScoreReportDetail() {
         <div className="result-panel-head">
           <span className="result-panel-badge">SCORE REPORT</span>
           <h1>成绩报告</h1>
-          <p className="result-panel-subtitle">听力 · 阅读 分项成绩与答题详情</p>
+          <p className="result-panel-subtitle">听力 · 阅读 · 作文 分项成绩与答题详情</p>
         </div>
 
         <div className="report-score-overview">
+          <button type="button" className="report-score-card report-writing-summary" onClick={() => setActiveTab('writing')}>
+            <div className="report-score-card-head"><span className="report-score-card-icon"><EditOutlined /></span><span>作文</span></div>
+            <div className="report-score-card-value">{writingError ? '--' : `${gradedCount} / ${availableArticles.length}`}</div>
+            <div className="report-score-card-foot">{writingError ? '加载失败，点击查看' : '已评阅篇数 / 可查看篇数 · 点击查看成绩'}</div>
+          </button>
           <ScoreCard
             label="听力"
             icon={SoundOutlined}
@@ -408,7 +481,6 @@ export default function ScoreReportDetail() {
             activeKey={activeTab}
             onChange={setActiveTab}
             items={tabItems}
-            destroyOnHidden={false}
           />
         </div>
       </div>

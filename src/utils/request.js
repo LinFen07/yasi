@@ -24,11 +24,11 @@ const isAuthError = (error) => {
     return Boolean(error?.isAuthError)
 }
 
-const redirectToLogin = () => {
+const redirectToLogin = (tip = '登录已失效，请重新登录') => {
     removeToken()
     if (!isRedirectingToLogin) {
         isRedirectingToLogin = true
-        message.warning("用户没有权限访问，请重新登录")
+        message.warning(tip)
         Promise.resolve(router.navigate('/login')).finally(() => {
             isRedirectingToLogin = false
         })
@@ -50,8 +50,9 @@ request.interceptors.request.use((config) => {
 
 request.interceptors.response.use((response) => {
     const data = response.data
-    if (data?.code === 502 || data?.code === "502") {
-        redirectToLogin()
+    const code = Number(data?.code)
+    if (code === 400 || code === 401 || code === 502) {
+        redirectToLogin(code === 502 ? '没有访问权限，请用教师账号登录' : undefined)
         return Promise.reject(createAuthError(data.message))
     }
     return response

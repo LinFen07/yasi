@@ -1,8 +1,7 @@
 // 任务相关状态管理
 import { createSlice } from "@reduxjs/toolkit";
-import axios from 'axios';
-import { set } from "lodash";
 import { isAuthError, request } from "../utils";
+import { isWritingGraded } from '../utils/writing';
 
 const tasksStore = createSlice({
   name: "tasks",
@@ -346,7 +345,7 @@ const getEssayListFromServer = (userId, pageNow = 1, pageSize = 10, filters = {}
         const dataList = items.map(item => ({
           id: item.id,
           studentId: item.studentId,
-          studentName: item.userName || item.realName || '',
+          studentName: item.realName || item.userName || '',
           realName: item.realName || '',
           userName: item.userName || '',
           paperId: item.paperId,
@@ -355,7 +354,7 @@ const getEssayListFromServer = (userId, pageNow = 1, pageSize = 10, filters = {}
           score: item.score,
           review: item.review,
           composition: item.composition || '',
-          status: item.score !== null && item.review ? '已阅' : '未阅',
+          status: isWritingGraded(item.score, item.review) ? '已阅' : '未阅',
           createTime: item.createTime
         }));
         dispatch(setEssayList({

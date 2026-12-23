@@ -1,18 +1,12 @@
 import React, { useState } from "react";
 import { Table, Tag, Button, Input, AutoComplete, Tooltip, Select } from "antd";
 import { SearchOutlined } from '@ant-design/icons';
+import { getWritingQuestion } from '../../utils/writing';
 import "./index.scss";
 
 export const STATUS_GRADED = '已评阅';
 export const STATUS_PENDING = '未评阅';
 const REVIEW_PREVIEW_LENGTH = 25;
-
-const stripHtml = (html) => {
-    if (!html) return '';
-    const div = document.createElement('div');
-    div.innerHTML = html;
-    return (div.textContent || div.innerText || '').trim();
-};
 
 const formatSubmitTime = (value) => {
     if (!value) return '-';
@@ -38,7 +32,7 @@ const formatSubmitTime = (value) => {
 };
 
 const renderReviewCell = (review) => {
-    const text = stripHtml(review);
+    const text = typeof review === 'string' ? review.trim() : '';
     if (!text) return '-';
     if (text.length <= REVIEW_PREVIEW_LENGTH) return text;
     return (
@@ -127,11 +121,19 @@ const TaskTable = ({
                 >
                     筛选
                 </Button>
+                <Button onClick={() => {
+                    setSearchText('');
+                    setSearchName('');
+                    setSearchStatus(undefined);
+                    onSearch?.('', '', '');
+                }}>重置</Button>
             </div>
 
             <Table
                 className="task-table__table"
                 tableLayout="fixed"
+                scroll={{ x: 1250 }}
+                locale={{ emptyText: '暂无作文，请确认教师已获对应考生试卷授权，或调整筛选条件' }}
                 columns={[
                     {
                         title: '序号',
@@ -146,6 +148,18 @@ const TaskTable = ({
                         width: 100,
                         ellipsis: true,
                         render: (_, record) => record.studentName,
+                    },
+                    {
+                        title: '学号',
+                        dataIndex: 'userName',
+                        width: 150,
+                        ellipsis: true,
+                    },
+                    {
+                        title: '题目',
+                        key: 'question',
+                        width: 100,
+                        render: (_, record) => getWritingQuestion(record.questionId).taskName,
                     },
                     {
                         title: '试卷名称',
@@ -186,7 +200,7 @@ const TaskTable = ({
                         align: 'center',
                         render: (score, record) => (
                             <span className={record.status === '已阅' ? 'task-table__score' : 'task-table__score--empty'}>
-                                {record.status === '已阅' && score !== null && score !== undefined ? score : '-'}
+                                {score ?? '-'}
                             </span>
                         )
                     },

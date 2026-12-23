@@ -1,4 +1,5 @@
 import { request } from "../utils/request.js"
+import { validateWritingGrade } from './writing';
 
 const getEssayList = (userId, pageNow = 1, pageSize = 5) => {
   return async () => {
@@ -11,9 +12,12 @@ const getEssayList = (userId, pageNow = 1, pageSize = 5) => {
 
 const submitEssayGrade = (id, score, review = '') => {
   return async () => {
-    const response = await request.put(`/api/teacher/exam/paper/judgement?id=${id}&score=${score}&review=${encodeURIComponent(review)}`);
+    const grade = validateWritingGrade(score, review);
+    const response = await request.put('/api/teacher/exam/paper/judgement', null, {
+      params: { id, ...grade }
+    });
     const result = response.data;
-    if (result.code !== 0 && result.code !== 1 && result.code !== 200) {
+    if (result.code !== 1 || result.response !== true) {
       throw new Error(result.message || '提交失败');
     }
     return result;

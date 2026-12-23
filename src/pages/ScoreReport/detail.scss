@@ -122,7 +122,7 @@
 /* 分数概览 */
 .report-score-overview {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   padding: 24px 28px;
   background: linear-gradient(180deg, #f8fbfd 0%, #fff 100%);
@@ -325,6 +325,47 @@
     font-weight: 400;
   }
 }
+
+.report-writing-summary {
+  font: inherit;
+  cursor: pointer;
+  color: #0b5f8f;
+  border-color: #8bc7df;
+  background: #f2faff;
+
+  &:hover, &:focus-visible { box-shadow: 0 0 0 3px #d4ecf7; }
+}
+
+.report-writing-note { color: #627c8d; line-height: 1.7; margin: 12px 0; }
+.report-writing-card {
+  border: 1px solid #dceaf3;
+  border-radius: 14px;
+  padding: 22px;
+  margin-bottom: 20px;
+  background: #fff;
+
+  h2 { margin: 0; font-size: 19px; color: #12344d; }
+  h3 { margin: 18px 0 10px; font-size: 14px; color: #35556b; }
+}
+.report-writing-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.report-writing-score {
+  margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  color: #627c8d;
+  strong { font-size: 26px; color: #0b5f8f; }
+}
+.report-writing-review, .report-writing-composition {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.85;
+  padding: 14px 18px;
+  border-radius: 8px;
+  color: #243f51;
+}
+.report-writing-review { background: #eef7fc; }
+.report-writing-composition { background: #f8fafc; max-height: 320px; overflow-y: auto; }
 
 @media (max-width: 900px) {
   .report-score-overview {
