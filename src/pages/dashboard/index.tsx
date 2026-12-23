@@ -50,6 +50,8 @@ const isExamAccessible = (studentId: number | null, status: ExamStatus) =>
 const Dashboard = () => {
   const [examList, setExamList] = useState([]);
   const [listLoaded, setListLoaded] = useState(false);
+  const [listError, setListError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
   // 未解析出学生 id 前为 null，避免误判白名单
   const [studentId, setStudentId] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -62,22 +64,21 @@ const Dashboard = () => {
     return () => window.clearInterval(timer);
   }, []);
 
-  const fetchGetStudentId = async () => {
-    const res = await getStudentId(stores.UserStore.userName);
-    // @ts-ignore
-    stores.UserStore.setUserId(res.response.value);
-    setStudentId(stores.UserStore.userId);
-  };
-
   useEffect(() => {
     let cancelled = false;
+    setListLoaded(false);
+    setListError('');
 
     (async () => {
       try {
-        await fetchGetStudentId();
+        const identity = await getStudentId(stores.UserStore.userName);
+        const id = Number(identity?.response?.value);
         if (cancelled) return;
+        if (!Number.isInteger(id) || id <= 0) throw new Error('未获取到学生信息，请重新登录');
+        stores.UserStore.setUserId(id);
+        setStudentId(id);
 
-        const res = await getExam(stores.UserStore.userId);
+        const res = await getExam(id);
         if (cancelled) return;
 
         const items =
@@ -87,7 +88,10 @@ const Dashboard = () => {
           [];
         setExamList(items);
       } catch (error) {
-        console.log(error);
+        if (!cancelled) {
+          setExamList([]);
+          setListError(error instanceof Error ? error.message : '加载试卷列表失败，请重试');
+        }
       } finally {
         if (!cancelled) {
           setListLoaded(true);
@@ -98,7 +102,7 @@ const Dashboard = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshKey]);
 
   const handleConfirmExam = async (id: number) => {
     const exam = (examList as any[]).find((item) => item.examPaperId === id);
@@ -197,6 +201,9 @@ const Dashboard = () => {
               <span>欢迎，{displayName}</span>
             </div>
           )}
+          <div style={{ marginTop: 16 }}>
+            <Button loading={!listLoaded} onClick={() => setRefreshKey((value) => value + 1)}>刷新试卷</Button>
+          </div>
         </header>
 
         <section className="exam-center-body">
@@ -204,6 +211,12 @@ const Dashboard = () => {
             <div className="exam-center-loading">
               <Spin size="large" />
               <p>正在加载试卷列表…</p >
+            </div>
+          ) : listError ? (
+            <div className="exam-center-empty" role="alert">
+              <h3>试卷列表加载失败</h3>
+              <p>{listError}</p>
+              <Button style={{ marginTop: 16 }} onClick={() => setRefreshKey((value) => value + 1)}>重新加载</Button>
             </div>
           ) : examList.length === 0 ? (
             <div className="exam-center-empty">

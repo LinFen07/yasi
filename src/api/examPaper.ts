@@ -31,12 +31,37 @@ export const getExamInstructionMediaUrl = (type: string): string => {
   return INSTRUCTION_AUDIO_DIRECT_URL[type] || "";
 };
 
-// 判断考生是否已完成该试卷
+// 汇总学生全部授权试卷；后端默认每页仅 5 条，不能只读取第一页。
 export const getExam = async (id: number) => {
-  return request({
-    url: `/api/student/examassignment/page?userId=${id}`,
-    method: "GET",
-  });
+  const items: any[] = [];
+  const seenPages = new Set<string>();
+  for (let pageNow = 1; ; pageNow += 1) {
+    const result = await request({
+      url: '/api/student/examassignment/page',
+      method: 'GET',
+      params: { userId: id, pageNow, pageSize: 100 },
+    });
+    if (Number(result?.code) !== 1) {
+      throw new Error(result?.message || '加载试卷列表失败');
+    }
+    const page = result.response;
+    const counts = Number(page?.counts);
+    if (!Array.isArray(page?.items) || page.counts == null || page.counts === '' || !Number.isInteger(counts) || counts < 0) {
+      throw new Error('试卷列表响应异常，请重试');
+    }
+    if (!page.items.length && items.length < counts) {
+      throw new Error('试卷列表未完整返回，请重试');
+    }
+    const signature = JSON.stringify(page.items.map((item: any) => item.id ?? item.examPaperId));
+    if ((page.pageNo != null && Number(page.pageNo) !== pageNow) || seenPages.has(signature)) {
+      throw new Error('试卷列表分页异常，请重试');
+    }
+    seenPages.add(signature);
+    items.push(...page.items);
+    if (items.length >= counts) {
+      return { ...result, response: { ...page, items } };
+    }
+  }
 };
 
 export const getAdminExam = async () => {
