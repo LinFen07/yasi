@@ -1,5 +1,5 @@
 import React from 'react';
-import { configure, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { configure, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
@@ -37,7 +37,13 @@ const renderPage = () => render(<Provider store={configureStore({ reducer: { tas
 test('one paper contains two essays and preserves drafts across switching and submission', async () => {
   renderPage();
   expect(await screen.findByText('张三')).toBeInTheDocument();
-  expect(screen.getByText('2 篇作文')).toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', { name: '题目' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', { name: '评价' })).not.toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: '作文1' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: '作文2' })).toBeInTheDocument();
+  const cells = within(screen.getByRole('row', { name: /张三/ })).getAllByRole('cell');
+  expect(cells[6]).toHaveTextContent('-');
+  expect(cells[7]).toHaveTextContent('0');
   fireEvent.click(screen.getByRole('button', { name: '评阅' }));
   expect(screen.getByText('第一篇正文')).toBeVisible();
   expect(screen.getAllByText('123')[0]).toBeVisible();
@@ -58,9 +64,22 @@ test('one paper contains two essays and preserves drafts across switching and su
 test('one submitted essay is shown with its actual part number', async () => {
   rows = [{ ...rows[0], essays: [essays[1]] }];
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: '评阅' }));
+  await screen.findByText('张三');
+  const cells = within(screen.getByRole('row', { name: /张三/ })).getAllByRole('cell');
+  expect(cells[6]).toHaveTextContent('-');
+  expect(cells[7]).toHaveTextContent('0');
+  fireEvent.click(screen.getByRole('button', { name: '评阅' }));
   expect(screen.getByText('目前只收到一篇作文')).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: /作文2/ })).toBeInTheDocument();
+});
+
+test('scores follow the essay part even if the array order changes', async () => {
+  rows = [{ ...rows[0], essays: [essays[1], { ...essays[0], score: 7 }] }];
+  renderPage();
+  await screen.findByText('张三');
+  const cells = within(screen.getByRole('row', { name: /张三/ })).getAllByRole('cell');
+  expect(cells[6]).toHaveTextContent('7');
+  expect(cells[7]).toHaveTextContent('0');
 });
 
 test('failed batch submission keeps both drafts', async () => {

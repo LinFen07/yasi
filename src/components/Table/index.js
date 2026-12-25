@@ -1,12 +1,11 @@
 import React, { useState } from "react";
-import { Table, Tag, Button, Input, AutoComplete, Tooltip, Select } from "antd";
+import { Table, Tag, Button, Input, AutoComplete, Select } from "antd";
 import { SearchOutlined } from '@ant-design/icons';
-import { getWritingPart, getWritingQuestion } from '../../utils/writing';
+import { getWritingPart } from '../../utils/writing';
 import "./index.scss";
 
 export const STATUS_GRADED = '已评阅';
 export const STATUS_PENDING = '未评阅';
-const REVIEW_PREVIEW_LENGTH = 25;
 
 const formatSubmitTime = (value) => {
     if (!value) return '-';
@@ -31,15 +30,10 @@ const formatSubmitTime = (value) => {
     return `${year}年${month}月${day}日 ${hour}:${minute}`;
 };
 
-const renderReviewCell = (review) => {
-    const text = typeof review === 'string' ? review.trim() : '';
-    if (!text) return '-';
-    if (text.length <= REVIEW_PREVIEW_LENGTH) return text;
-    return (
-        <Tooltip title={text}>
-            <span className="task-table__review-text">{`${text.slice(0, REVIEW_PREVIEW_LENGTH)}...`}</span>
-        </Tooltip>
-    );
+const renderEssayScore = (record, part) => {
+    const essay = record.essays?.find((item, index) => getWritingPart(item, index) === part);
+    const score = essay?.score;
+    return <span className={score == null ? 'task-table__score--empty' : 'task-table__score'}>{score ?? '-'}</span>;
 };
 
 const TaskTable = ({
@@ -132,7 +126,7 @@ const TaskTable = ({
             <Table
                 className="task-table__table"
                 tableLayout="fixed"
-                scroll={{ x: 1250 }}
+                scroll={{ x: 980 }}
                 locale={{ emptyText: '暂无作文，请确认教师已获对应考生试卷授权，或调整筛选条件' }}
                 columns={[
                     {
@@ -154,12 +148,6 @@ const TaskTable = ({
                         dataIndex: 'userName',
                         width: 150,
                         ellipsis: true,
-                    },
-                    {
-                        title: '题目',
-                        key: 'question',
-                        width: 100,
-                        render: (_, record) => record.essays ? `${record.essays.length} 篇作文` : getWritingQuestion(record.questionId).taskName,
                     },
                     {
                         title: '试卷名称',
@@ -192,27 +180,13 @@ const TaskTable = ({
                             </Tag>
                         )
                     },
-                    {
-                        title: '评分',
-                        dataIndex: 'score',
-                        key: 'score',
-                        width: 72,
+                    ...[1, 2].map(part => ({
+                        title: `作文${part}`,
+                        key: `score${part}`,
+                        width: 90,
                         align: 'center',
-                        render: (score, record) => record.essays ? record.essays.map((essay, index) => `作文${getWritingPart(essay, index)}: ${essay.score ?? '-'}`).join(' / ') : (
-                            <span className={record.status === '已阅' ? 'task-table__score' : 'task-table__score--empty'}>
-                                {score ?? '-'}
-                            </span>
-                        )
-                    },
-                    {
-                        title: '评价',
-                        dataIndex: 'review',
-                        key: 'review',
-                        width: 300,
-                        align: 'center',
-                        ellipsis: true,
-                        render: (review, record) => record.essays ? renderReviewCell(record.essays.map(e => e.review).filter(Boolean).join(' / ')) : renderReviewCell(review)
-                    },
+                        render: (_, record) => renderEssayScore(record, part),
+                    })),
                     {
                         title: '操作',
                         key: 'action',
