@@ -52,11 +52,11 @@ test('refresh reads the updated grade instead of retaining a cached grade', asyn
   expect(readAnswerReport).toHaveBeenCalledTimes(2);
 });
 
-test('empty authorized results do not claim no submission or zero score', async () => {
+test('missing essay is shown without assuming a grading assignment or zero score', async () => {
   readAnswerReport.mockResolvedValue({ ...report, articles: [{ id: 1, taskName: 'Task 1', available: false, score: null }] });
   renderPage();
   expect(await screen.findByText('暂无可查看记录')).toBeInTheDocument();
-  expect(screen.getByText(/请确认学生已提交且已分配给当前教师/)).toBeInTheDocument();
+  expect(screen.getByText(/未返回本篇作文记录，请确认学生已提交/)).toBeInTheDocument();
   expect(screen.queryByText('0 分')).not.toBeInTheDocument();
 });
 

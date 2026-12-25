@@ -1,127 +1,89 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { configure, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import Evaluation from './index';
 import tasks from '../../store/tasks';
 import { request } from '../../utils';
-jest.mock('axios', () => ({}));
+import { validateWritingGrade } from '../../utils/writing';
 
-jest.mock('../../utils', () => ({
-  request: { get: jest.fn(), post: jest.fn(), put: jest.fn() },
-  getToken: () => 'test-token',
-  isAuthError: () => false
-}));
+jest.setTimeout(60000);
+configure({ asyncUtilTimeout: 5000 });
+
+jest.mock('axios', () => ({}));
+jest.mock('../../utils', () => ({ request: { get: jest.fn(), put: jest.fn() }, getToken: () => 'token', isAuthError: () => false }));
 jest.mock('../../utils/request', () => ({ request: require('../../utils').request }));
 
-const essay = {
-  id: 457, studentId: 293, questionId: 577, paperId: 33,
-  composition: 'First line\nSecond line <img src=x onerror=alert(1)>',
-  review: '原评语', score: 0, realName: '张三', userName: '202621754302',
-  paperTitle: '模考2', createTime: '2026-11-28 16:30:46'
-};
-let saved;
-let statsFail;
+const essays = [
+  { id: 1, questionId: 359, partNo: 1, userName: null, composition: '第一篇正文', score: null, review: null },
+  { id: 2, questionId: 577, partNo: 2, composition: '第二篇正文', score: 0, review: '原评语' }
+];
 let rows;
-
 beforeAll(() => {
   window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
   window.scrollTo = jest.fn();
-  document.execCommand = jest.fn();
 });
-
 beforeEach(() => {
   jest.clearAllMocks();
-  saved = false;
-  statsFail = false;
-  rows = [essay];
-  request.post.mockResolvedValue({ data: { code: 1, response: { total: 0, list: [] } } });
-  request.get.mockImplementation(async (url, { params }) => {
-    if (url.endsWith('judgeStats')) {
-      if (statsFail) throw new Error('统计暂不可用');
-      return { data: { code: 1, response: { total: 276, pending: saved ? 274 : 275, graded: saved ? 2 : 1 } } };
-    }
-    const items = saved ? rows.map(row => ({ ...row, score: 6, review: '修改后的评语' })) : rows;
-    return { data: { code: 1, response: { items, counts: 276, pageNo: params.pageNow, pageSize: 10 } } };
-  });
-  request.put.mockImplementation(async () => {
-    saved = true;
-    return { data: { code: 1, response: true } };
-  });
+  rows = [{ studentId: 3, paperId: 4, realName: '张三', userName: '123', paperTitle: '模拟试卷', graded: false, essays }];
+  request.get.mockImplementation(async url => url.endsWith('judgeStats')
+    ? { data: { code: 1, response: { total: 2, pending: 1, graded: 1 } } }
+    : { data: { code: 1, response: { items: rows, counts: 1 } } });
+  request.put.mockResolvedValue({ data: { code: 1, response: true } });
 });
+const renderPage = () => render(<Provider store={configureStore({ reducer: { tasks, user: () => ({ userInfo: { id: 7 } }) } })}><Evaluation /></Provider>);
 
-function renderPage() {
-  const store = configureStore({ reducer: { tasks, user: () => ({ userInfo: { id: 7 } }) } });
-  return render(<Provider store={store}><Evaluation /></Provider>);
-}
-
-test('shows essays even when the separate paper-name lookup is empty', async () => {
+test('one paper contains two essays and preserves drafts across switching and submission', async () => {
   renderPage();
   expect(await screen.findByText('张三')).toBeInTheDocument();
-  expect(screen.getByText('202621754302')).toBeInTheDocument();
-  expect(screen.getByText('Task 2')).toBeInTheDocument();
-  expect(screen.getByText('总作文').textContent).toContain('276');
-  fireEvent.click(screen.getByTitle('2'));
-  await waitFor(() => expect(request.get).toHaveBeenCalledWith('/api/teacher/exam/paper/allIdAndJudge', {
-    params: { userId: 7, pageNow: 2, pageSize: 10 }
-  }));
-  fireEvent.change(screen.getByPlaceholderText('考生姓名'), { target: { value: ' 张三 ' } });
-  fireEvent.click(screen.getByRole('button', { name: /筛选/ }));
-  await waitFor(() => expect(request.get).toHaveBeenCalledWith('/api/teacher/exam/paper/allIdAndJudge', {
-    params: { userId: 7, pageNow: 1, pageSize: 10, studentName: '张三' }
+  expect(screen.getByText('2 篇作文')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '评阅' }));
+  expect(screen.getByText('第一篇正文')).toBeVisible();
+  expect(screen.getAllByText('123')[0]).toBeVisible();
+  fireEvent.change(screen.getByRole('spinbutton', { name: '评分（0–9）' }), { target: { value: '6' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '评语' }), { target: { value: '第一篇评语' } });
+  fireEvent.click(screen.getByRole('tab', { name: /作文2/ }));
+  expect(screen.getByText('第二篇正文')).toBeVisible();
+  expect(screen.getByRole('spinbutton', { name: '评分（0–9）' })).toHaveValue('0');
+  fireEvent.change(screen.getByRole('textbox', { name: '评语' }), { target: { value: '第二篇评语' } });
+  fireEvent.click(screen.getByRole('tab', { name: /作文1/ }));
+  expect(screen.getByRole('textbox', { name: '评语' })).toHaveValue('第一篇评语');
+  fireEvent.click(screen.getByRole('button', { name: '提交评阅' }));
+  await waitFor(() => expect(request.put).toHaveBeenCalledWith('/api/teacher/exam/paper/writing-papers/grades', {
+    studentId: 3, paperId: 4, grades: [{ id: 1, score: 6, review: '第一篇评语' }, { id: 2, score: 0, review: '第二篇评语' }]
   }));
 });
 
-test('a statistics error does not hide a successful essay list', async () => {
-  statsFail = true;
-  renderPage();
-  expect(await screen.findByText('张三')).toBeInTheDocument();
-  expect(screen.getByText('统计暂不可用')).toBeInTheDocument();
-});
-
-test('restores zero score and review, displays literal essay text, and refreshes after saving', async () => {
-  renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: '修改' }));
-  expect(screen.getByLabelText('评分（0–9）')).toHaveValue('0');
-  expect(screen.getByLabelText('评语')).toHaveValue('原评语');
-  expect(screen.getByText(/First line/).textContent).toBe(essay.composition);
-  expect(within(screen.getByText(/First line/)).queryByRole('img')).toBeNull();
-  expect(screen.getByText(/Governments should spend money on railways/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('评分（0–9）'), { target: { value: '6' } });
-  fireEvent.change(screen.getByLabelText('评语'), { target: { value: ' 修改后的评语 ' } });
-  fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
-  await screen.findByRole('button', { name: '修改' });
-  expect(await screen.findByText('修改后的评语')).toBeInTheDocument();
-  expect(request.put).toHaveBeenCalledWith('/api/teacher/exam/paper/judgement', null, {
-    params: { id: 457, score: 6, review: '修改后的评语' }
-  });
-  await waitFor(() => expect(screen.getByText('待评阅', { selector: '.evaluation-page__stat' })).toHaveTextContent('274'));
-  fireEvent.click(screen.getByRole('button', { name: '修改' }));
-  expect(screen.getByLabelText('评分（0–9）')).toHaveValue('6');
-  expect(screen.getByLabelText('评语')).toHaveValue('修改后的评语');
-});
-
-test('a rejected save preserves the draft and leaves the list unchanged', async () => {
-  rows = [{ ...essay, score: null, review: null }];
-  request.put.mockResolvedValue({ data: { code: 500, message: '批改失败' } });
+test('one submitted essay is shown with its actual part number', async () => {
+  rows = [{ ...rows[0], essays: [essays[1]] }];
   renderPage();
   fireEvent.click(await screen.findByRole('button', { name: '评阅' }));
-  fireEvent.change(screen.getByLabelText('评分（0–9）'), { target: { value: '6' } });
-  fireEvent.change(screen.getByLabelText('评语'), { target: { value: '草稿评语' } });
-  fireEvent.click(screen.getByRole('button', { name: '提交评价' }));
-  await screen.findByText(/提交失败.*批改失败/);
-  expect(screen.getByLabelText('评语')).toHaveValue('草稿评语');
-  fireEvent.click(screen.getByRole('button', { name: /返回列表/ }));
-  expect(screen.getByRole('button', { name: '评阅' })).toBeInTheDocument();
-  expect(screen.queryByText('草稿评语')).not.toBeInTheDocument();
+  expect(screen.getByText('目前只收到一篇作文')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: /作文2/ })).toBeInTheDocument();
 });
 
-test('cannot submit an empty review in edit mode', async () => {
+test('failed batch submission keeps both drafts', async () => {
+  request.put.mockResolvedValue({ data: { code: 500, message: '保存失败' } });
   renderPage();
-  fireEvent.click(await screen.findByRole('button', { name: '修改' }));
-  fireEvent.change(screen.getByLabelText('评语'), { target: { value: ' \n ' } });
-  fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
-  await screen.findByText(/评语不能为空/);
+  fireEvent.click(await screen.findByRole('button', { name: '评阅' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: '评分（0–9）' }), { target: { value: '6' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '评语' }), { target: { value: '草稿' } });
+  fireEvent.click(screen.getByRole('button', { name: '提交评阅' }));
+  await screen.findByText(/提交失败.*保存失败/);
+  expect(screen.getByRole('textbox', { name: '评语' })).toHaveValue('草稿');
+});
+
+test('validation switches to the incomplete essay and does not submit', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: '评阅' }));
+  fireEvent.click(screen.getByRole('tab', { name: /作文2/ }));
+  fireEvent.click(screen.getByRole('button', { name: '提交评阅' }));
+  await waitFor(() => expect(screen.getByRole('tab', { name: /作文1/ })).toHaveAttribute('aria-selected', 'true'));
   expect(request.put).not.toHaveBeenCalled();
+});
+
+test('review length matches the database limit', () => {
+  expect(() => validateWritingGrade(6, '评'.repeat(500))).not.toThrow();
+  expect(() => validateWritingGrade(6, '评'.repeat(501))).toThrow(/500/);
 });

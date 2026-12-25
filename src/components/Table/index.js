@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Table, Tag, Button, Input, AutoComplete, Tooltip, Select } from "antd";
 import { SearchOutlined } from '@ant-design/icons';
-import { getWritingQuestion } from '../../utils/writing';
+import { getWritingPart, getWritingQuestion } from '../../utils/writing';
 import "./index.scss";
 
 export const STATUS_GRADED = '已评阅';
@@ -159,7 +159,7 @@ const TaskTable = ({
                         title: '题目',
                         key: 'question',
                         width: 100,
-                        render: (_, record) => getWritingQuestion(record.questionId).taskName,
+                        render: (_, record) => record.essays ? `${record.essays.length} 篇作文` : getWritingQuestion(record.questionId).taskName,
                     },
                     {
                         title: '试卷名称',
@@ -198,7 +198,7 @@ const TaskTable = ({
                         key: 'score',
                         width: 72,
                         align: 'center',
-                        render: (score, record) => (
+                        render: (score, record) => record.essays ? record.essays.map((essay, index) => `作文${getWritingPart(essay, index)}: ${essay.score ?? '-'}`).join(' / ') : (
                             <span className={record.status === '已阅' ? 'task-table__score' : 'task-table__score--empty'}>
                                 {score ?? '-'}
                             </span>
@@ -211,7 +211,7 @@ const TaskTable = ({
                         width: 300,
                         align: 'center',
                         ellipsis: true,
-                        render: (review) => renderReviewCell(review)
+                        render: (review, record) => record.essays ? renderReviewCell(record.essays.map(e => e.review).filter(Boolean).join(' / ')) : renderReviewCell(review)
                     },
                     {
                         title: '操作',
@@ -251,7 +251,7 @@ const TaskTable = ({
                 }}
                 dataSource={papers.map(item => ({
                     ...item,
-                    key: `${item.paperId}-${item.studentId}-${item.id}`
+                    key: `${item.paperId}-${item.studentId}`
                 }))}
             />
         </div>

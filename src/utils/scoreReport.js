@@ -309,11 +309,26 @@ export function normalizeReadResponse(payload) {
   const writingRows = normalized.filter(isWritingRow);
   const items = normalized.filter((row) => !isWritingRow(row));
 
-  let articles = pickArray([answerInfo, paperInfo, vm], ARTICLE_KEYS);
-  if (articles && articles.length) {
-    articles = articles.map(normalizeArticle).filter(Boolean);
-  } else {
-    articles = buildArticles(paperInfo, questionMap, writingRows) || [];
+  const directArticles = pickArray([vm, answerInfo, paperInfo], ARTICLE_KEYS);
+  let articles = buildArticles(paperInfo, questionMap, writingRows) || [];
+  if (directArticles && directArticles.length) {
+    const normalizedArticles = directArticles.map(normalizeArticle).filter(Boolean);
+    if (normalizedArticles.every(article => article.questionId == null)) {
+      articles = normalizedArticles;
+    } else {
+      const seen = new Set();
+      normalizedArticles.forEach(article => {
+        const key = article.questionId == null ? `record-${article.id}` : String(article.questionId);
+        if (seen.has(key)) return;
+        seen.add(key);
+        const index = article.questionId == null ? -1 : articles.findIndex(item => String(item.questionId) === String(article.questionId));
+        if (index >= 0) {
+          articles[index] = { ...article, taskName: articles[index].taskName, prompt: articles[index].prompt };
+        } else {
+          articles.push(article);
+        }
+      });
+    }
   }
 
   const scoreSource =
@@ -362,63 +377,8 @@ export async function readAnswerReport(id) {
   const res = await request.post(`/api/teacher/examPaperAnswer/read/${id}`);
   const data = ensureSuccess(res.data, '获取成绩报告失败');
   const report = normalizeReadResponse(data);
-  // The read API currently omits writing grades and answer.userId can be null.
-  // Resolve the report owner by answer ID; never associate essays by name alone.
-  try {
-    const paperId = report.paperInfo.id;
-    if (!paperId) throw new Error('缺少试卷标识');
-    let studentId = report.answerInfo.userId;
-    if (!studentId) {
-      let seen = 0;
-      for (let pageIndex = 1; pageIndex <= 100; pageIndex++) {
-        const page = await getAnswerPage({ examPaperId: paperId, pageIndex, pageSize: 100 });
-        const row = page.list.find((item) => String(item.id) === String(id) && String(item.examPaperId) === String(paperId));
-        if (row) {
-          report.reportMeta = row;
-          studentId = row.userId;
-          break;
-        }
-        seen += page.list.length;
-        if (!page.list.length || seen >= page.total) break;
-      }
-    }
-    const teacherId = Number(localStorage.getItem('userId'));
-    if (!studentId || !teacherId) throw new Error('缺少学生或教师标识');
-    const matches = [];
-    let seen = 0;
-    let complete = false;
-    for (let pageNow = 1; pageNow <= 100; pageNow++) {
-      const params = { userId: teacherId, pageNow, pageSize: 100 };
-      if (report.paperInfo.name) params.paperName = report.paperInfo.name;
-      if (report.reportMeta?.userName) params.studentName = report.reportMeta.userName;
-      const response = await request.get('/api/teacher/exam/paper/allIdAndJudge', { params });
-      const payload = ensureSuccess(response.data, '作文成绩加载失败').response;
-      if (!Array.isArray(payload?.items) || !Number.isFinite(Number(payload.counts))) throw new Error('作文响应异常');
-      matches.push(...payload.items.filter((item) => String(item.studentId) === String(studentId) && String(item.paperId) === String(paperId)));
-      seen += payload.items.length;
-      if (seen >= Number(payload.counts)) { complete = true; break; }
-      if (!payload.items.length) break;
-    }
-    if (!complete) throw new Error('作文列表未完整返回');
-    const articles = [...report.articles];
-    const seenQuestions = new Set();
-    matches.forEach((row) => {
-      // List is newest first. Do not mix multiple submissions for one question.
-      const questionKey = String(row.questionId ?? `record-${row.id}`);
-      if (seenQuestions.has(questionKey)) return;
-      seenQuestions.add(questionKey);
-      const index = row.questionId == null ? -1 : articles.findIndex((a) => String(a.questionId) === String(row.questionId));
-      const article = normalizeArticle(row, articles.length);
-      if (index >= 0) {
-        articles[index] = { ...article, taskName: articles[index].taskName, prompt: articles[index].prompt };
-      } else {
-        articles.push(article);
-      }
-    });
-    report.articles = articles;
-  } catch (error) {
-    if (error?.isAuthError) throw error;
-    report.writingError = '作文成绩加载失败，请点击刷新报告重试';
-  }
+  report.reportMeta = data.response?.reportMeta || {};
+  report.writingError = data.response?.writingError ||
+    (!Array.isArray(data.response?.writings) ? '作文成绩加载失败，请点击刷新报告重试' : null);
   return report;
 }

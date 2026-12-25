@@ -78,7 +78,16 @@
     border: 1px solid #e5e7eb;
     box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
     padding: 20px;
+    margin-bottom: 16px;
   }
+
+  &__paper-heading { display: flex; gap: 14px; align-items: baseline; color: #64748b; }
+  &__paper-heading strong { color: #1f2937; font-size: 20px; }
+  &__tabs { display: flex; gap: 10px; border-bottom: 1px solid #dbe4f0; }
+  &__tabs button { cursor: pointer; border: 0; border-bottom: 3px solid transparent; background: transparent; padding: 12px 20px; color: #475569; font-weight: 600; }
+  &__tabs button.is-active { color: #1d4ed8; border-bottom-color: #2563eb; background: #eff6ff; }
+  &__tabs small { margin-left: 9px; color: #64748b; font-weight: normal; }
+  &__actions { display: flex; justify-content: flex-end; gap: 12px; padding-bottom: 24px; }
 }
 
 @media (max-width: 768px) {

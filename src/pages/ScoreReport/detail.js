@@ -191,7 +191,7 @@ export function WritingResults({ articles, error }) {
     <div className="report-tab-panel report-writing">
       {error && <Alert type="warning" showIcon message={error} />}
       <p className="report-writing-note">以下为各篇作文的批改结果，写作总分暂未提供。</p>
-      {!articles.length && <Empty description="暂无可查看的作文记录；请确认学生已提交且已分配给当前教师" />}
+      {!articles.length && <Empty description="暂无可查看的作文记录，请确认学生已提交" />}
       {articles.map((article, index) => {
         const graded = isWritingGraded(article.score, article.review);
         const available = article.available !== false;
@@ -208,7 +208,7 @@ export function WritingResults({ articles, error }) {
               </div>
             </div>
             {!available ? (
-              <p className="report-writing-note">{error ? '暂时无法读取本篇作文，请刷新报告重试。' : '未返回本篇作文记录，请确认学生已提交且已分配给当前教师。'}</p>
+              <p className="report-writing-note">{error ? '暂时无法读取本篇作文，请刷新报告重试。' : '未返回本篇作文记录，请确认学生已提交。'}</p>
             ) : (
               <>
                 {article.score !== null && article.score !== undefined && (article.score < 0 || article.score > 9) && (

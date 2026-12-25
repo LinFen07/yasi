@@ -8,6 +8,12 @@ export const getWritingQuestion = (questionId) => WRITING_QUESTIONS[questionId] 
   taskName: `题目 ${questionId ?? '未知'}`, title: '暂无题目要求'
 };
 
+export const getWritingPart = (essay, index) => {
+  if (essay.partNo === 1 || essay.partNo === 2) return essay.partNo;
+  const match = getWritingQuestion(essay.questionId).taskName.match(/^Task ([12])$/);
+  return match ? Number(match[1]) : index + 1;
+};
+
 export const isWritingGraded = (score, review) =>
   score !== null && score !== undefined && typeof review === 'string' && review.trim() !== '';
 
@@ -17,6 +23,9 @@ export const validateWritingGrade = (score, review) => {
   }
   if (typeof review !== 'string' || !review.trim()) {
     throw new Error('评语不能为空，否则不算已评阅');
+  }
+  if (Array.from(review.trim()).length > 500) {
+    throw new Error('评语不能超过 500 个字符');
   }
   return { score: Number(score), review: review.trim() };
 };

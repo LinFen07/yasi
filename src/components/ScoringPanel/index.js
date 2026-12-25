@@ -4,16 +4,36 @@ import { Form, Card, InputNumber } from 'antd';
 import { getWritingQuestion } from '../../utils/writing';
 import './index.scss';
 
-const ScoringPanel = ({ paperData = {} }) => {
+const renderQuestionTitle = (html) => {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const render = (node, key) => {
+        if (node.nodeType === 3) return node.textContent;
+        if (node.nodeType !== 1) return null;
+        const tag = node.tagName.toLowerCase();
+        if (['script', 'style', 'iframe', 'object', 'embed'].includes(tag)) return null;
+        if (tag === 'img') {
+            const src = node.getAttribute('src') || '';
+            if (!/^(https?:\/\/|\/(?!\/))/i.test(src)) return null;
+            return <img key={key} src={src} alt={node.getAttribute('alt') || '题目图片'} style={{ maxWidth: '100%' }} />;
+        }
+        if (tag === 'br') return <br key={key} />;
+        const children = Array.from(node.childNodes).map((child, index) => render(child, index));
+        return ['p', 'div', 'li'].includes(tag) ? <div key={key}>{children}</div> : <span key={key}>{children}</span>;
+    };
+    return Array.from(doc.body.childNodes).map((node, index) => render(node, index));
+};
+
+const ScoringPanel = ({ paperData = {}, fieldName = 'score' }) => {
     const question = getWritingQuestion(paperData.questionId);
+    const title = paperData.questionTitle ? renderQuestionTitle(paperData.questionTitle) : question.title;
     const studentAnswer = paperData.composition?.[0]?.studentAnswer || '';
 
     return (
         <div className="scoring-panel">
-            <Card className="scoring-panel__essay" title={question.taskName}>
+            <Card className="scoring-panel__essay" title={paperData.partNo ? `Task ${paperData.partNo}` : question.taskName}>
                 <div className="scoring-panel__section">
                     <h3 className="scoring-panel__label">题目要求</h3>
-                    <div className="scoring-panel__title-box">{question.title}</div>
+                    <div className="scoring-panel__title-box">{title}</div>
                 </div>
                 <div className="scoring-panel__section">
                     <h3 className="scoring-panel__label">作文内容</h3>
@@ -30,7 +50,7 @@ const ScoringPanel = ({ paperData = {} }) => {
                     <div><strong>原评分：</strong>{paperData.score ?? '未评分'}</div>
                 </div>
                 <Form.Item
-                    name="score"
+                    name={fieldName}
                     label="评分（0–9）"
                     rules={[
                         { required: true, message: '请输入评分' },
